@@ -1,32 +1,18 @@
 package org.akusher.staybook.dto;
 
-import jakarta.validation.constraints.FutureOrPresent;
-import jakarta.validation.constraints.NotNull;
-import lombok.AllArgsConstructor;
+import jakarta.validation.constraints.*;
 import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
 
 import java.time.LocalDate;
 
-@Data
 @Builder
-@NoArgsConstructor
-@AllArgsConstructor
-public class BookingRequestDto {
-
-    @NotNull(message = "User ID is required")
-    private Long userId;
-
-    @NotNull(message = "Room ID is required")
-    private Long roomId;
-
-    @NotNull(message = "Check-in date is required")
-    private LocalDate checkInDate;
-
-    @NotNull(message = "Check-out date is required")
-    private LocalDate checkOutDate;
-
-    @Builder.Default
-    private String status = "CONFIRMED";
-}
+public record BookingRequestDto(
+        @NotNull @Positive Long roomId,
+        @NotNull LocalDate checkInDate,
+        @NotNull LocalDate checkOutDate,
+        @NotNull @Positive Integer guests,
+        @Size(max = 201) String contactName,
+        @Email @Size(max = 150) String contactEmail,
+        @Size(max = 50) String contactPhone,
+        @Size(max = 1000) String specialRequests
+) {}

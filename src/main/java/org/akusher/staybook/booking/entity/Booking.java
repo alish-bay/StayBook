@@ -37,9 +37,24 @@ public class Booking {
 
     @Column(name = "status", nullable = false, length = 30)
     @Builder.Default
-    private String status = "CONFIRMED";
+    private String status = "PENDING";
 
     @Column(name = "created_at", nullable = false)
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
+
+    @Column(nullable = false)
+    private Integer guests;
+
+    @Column(name = "contact_name", length = 201)
+    private String contactName;
+
+    @Column(name = "contact_email", length = 150)
+    private String contactEmail;
+
+    @Column(name = "contact_phone", length = 50)
+    private String contactPhone;
+
+    @Column(name = "special_requests", length = 1000)
+    private String specialRequests;
 }

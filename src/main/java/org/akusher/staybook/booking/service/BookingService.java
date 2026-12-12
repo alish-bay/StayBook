@@ -5,11 +5,13 @@ import org.akusher.staybook.booking.entity.Booking;
 import org.akusher.staybook.booking.repository.BookingRepository;
 import org.akusher.staybook.dto.*;
 import org.akusher.staybook.exception.BadRequestException;
+import org.akusher.staybook.exception.DuplicateResourceException;
 import org.akusher.staybook.exception.ResourceNotFoundException;
 import org.akusher.staybook.room.entity.Room;
 import org.akusher.staybook.room.repository.RoomRepository;
 import org.akusher.staybook.user.entity.User;
 import org.akusher.staybook.user.repository.UserRepository;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,7 +44,6 @@ public class BookingService {
         return mapToResponse(booking);
     }
 
-    @Transactional(transactionManager = "bookingTransactionManager", readOnly = true)
     public List<BookingResponseDto> getBookingsByUserId(Long userId) {
         // Cross-database verification: ensure user exists in staybook_user_db
         if (!userRepository.existsById(userId)) {
@@ -56,58 +57,89 @@ public class BookingService {
     }
 
     @Transactional(transactionManager = "bookingTransactionManager")
-    public BookingResponseDto createBooking(BookingRequestDto dto) {
-        // 1. Cross-database verification: check if user exists in staybook_user_db
-        if (!userRepository.existsById(dto.getUserId())) {
-            throw new ResourceNotFoundException("Cannot create booking: User not found with id: " + dto.getUserId());
+    public BookingResponseDto createBooking(User user, Room room, BookingRequestDto request) {
+        StayDates.validate(request.checkInDate(), request.checkOutDate());
+        if (!room.getIsActive()) {
+            throw new BadRequestException("Room is under maintenance");
+        }
+        if (request.guests() < 1 || request.guests() > room.getCapacity()) {
+            throw new BadRequestException("Guest count must be between 1 and " + room.getCapacity());
+        }
+        if (bookingRepository.occupiedRooms(request.checkInDate(), request.checkOutDate()).contains(room.getId())) {
+            throw new DuplicateResourceException("Room is already reserved for these dates");
         }
 
-        // 2. Cross-database verification: check if room exists in staybook_room_db
-        Room room = roomRepository.findById(dto.getRoomId())
-                .orElseThrow(() -> new ResourceNotFoundException("Cannot create booking: Room not found with id: " + dto.getRoomId()));
-
-        // 3. Business validation: room must be active
-        if (Boolean.FALSE.equals(room.getIsActive())) {
-            throw new BadRequestException("Room " + room.getRoomNumber() + " is currently inactive or under maintenance");
+        long nights = ChronoUnit.DAYS.between(request.checkInDate(), request.checkOutDate());
+        BigDecimal total = room.getPricePerNight().multiply(BigDecimal.valueOf(nights));
+        if (total.compareTo(new BigDecimal("99999999.99")) > 0) {
+            throw new BadRequestException("Total exceeds the supported price range");
         }
-
-        // 4. Business validation: check dates logic
-        if (dto.getCheckOutDate().isBefore(dto.getCheckInDate()) || dto.getCheckOutDate().isEqual(dto.getCheckInDate())) {
-            throw new BadRequestException("Check-out date (" + dto.getCheckOutDate()
-                    + ") must be strictly after check-in date (" + dto.getCheckInDate() + ")");
-        }
-
-        long numberOfNights = ChronoUnit.DAYS.between(dto.getCheckInDate(), dto.getCheckOutDate());
-        BigDecimal calculatedTotalPrice = room.getPricePerNight().multiply(BigDecimal.valueOf(numberOfNights));
-
         Booking booking = Booking.builder()
-                .userId(dto.getUserId())
-                .roomId(dto.getRoomId())
-                .checkInDate(dto.getCheckInDate())
-                .checkOutDate(dto.getCheckOutDate())
-                .totalPrice(calculatedTotalPrice)
-                .status(dto.getStatus() != null && !dto.getStatus().isBlank() ? dto.getStatus().trim().toUpperCase() : "CONFIRMED")
+                .userId(user.getId())
+                .roomId(room.getId())
+                .checkInDate(request.checkInDate())
+                .checkOutDate(request.checkOutDate())
+                .guests(request.guests())
+                .contactName(contact(request.contactName(), user.getFirstName() + " " + user.getLastName()))
+                .contactEmail(contact(request.contactEmail(), user.getEmail()))
+                .contactPhone(contact(request.contactPhone(), user.getPhone()))
+                .specialRequests(request.specialRequests())
+                .totalPrice(total)
+                .status("PENDING")
                 .build();
-
-        Booking savedBooking = bookingRepository.save(booking);
-        return mapToResponse(savedBooking);
+        // The PostgreSQL exclusion constraint also covers concurrent inserts after the availability check.
+        return mapToResponse(bookingRepository.saveAndFlush(booking));
     }
 
-    @Transactional(transactionManager = "bookingTransactionManager")
-    public void deleteBooking(Long id) {
-        Booking booking = bookingRepository.findById(id)
+    private String contact(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value.strip();
+    }
+
+    @Transactional("bookingTransactionManager")
+    public BookingResponseDto cancelOwn(Long id, Long userId) {
+        Booking booking = lockBooking(id);
+        if (!booking.getUserId().equals(userId)) {
+            throw new AccessDeniedException("This reservation belongs to another guest");
+        }
+        if (!booking.getCheckInDate().isAfter(StayDates.today())) {
+            throw new BadRequestException("Guests can only cancel upcoming stays");
+        }
+        booking.setStatus("CANCELLED");
+        return mapToResponse(booking);
+    }
+
+    @Transactional("bookingTransactionManager")
+    public BookingResponseDto changeStatus(Long id, String status) {
+        Booking booking = lockBooking(id);
+        if (booking.getStatus().equals(status)) {
+            return mapToResponse(booking);
+        }
+        if ("CANCELLED".equals(booking.getStatus()) || booking.getCheckInDate().isBefore(StayDates.today())) {
+            throw new DuplicateResourceException("Cannot change a cancelled or past reservation");
+        }
+        if (!"CONFIRMED".equals(status) && !"CANCELLED".equals(status)) {
+            throw new BadRequestException("Expected CONFIRMED or CANCELLED");
+        }
+        booking.setStatus(status);
+        return mapToResponse(booking);
+    }
+
+    private Booking lockBooking(Long id) {
+        return bookingRepository.lockForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Booking not found with id: " + id));
-        bookingRepository.delete(booking);
     }
 
-    /**
-     * Cross-Database Data Aggregation (Laboratory 8 Final Challenge)
-     * Combines data from all 3 independent databases:
-     * - User details from staybook_user_db
-     * - Bookings list from staybook_booking_db
-     * - Room details for each booking from staybook_room_db
-     * Calculates total nights stayed, total amount spent, and average booking cost.
-     */
+    public record Metrics(long totalBookings, long availableRooms, BigDecimal revenue) {}
+
+    public Metrics metrics() {
+        var today = StayDates.today();
+        var occupied = bookingRepository.occupiedRooms(today, today.plusDays(1));
+        long available = roomRepository.findAll().stream()
+                .filter(room -> room.getIsActive() && !occupied.contains(room.getId()))
+                .count();
+        return new Metrics(bookingRepository.count(), available, bookingRepository.confirmedRevenue());
+    }
+
     @Transactional(readOnly = true)
     public UserSummaryDto getUserSummary(Long userId) {
         // 1. Fetch user from staybook_user_db
@@ -155,16 +187,16 @@ public class BookingService {
 
             bookingDetailsList.add(detailsDto);
 
-            totalAmountSpent = totalAmountSpent.add(booking.getTotalPrice());
-            totalNightsStayed += nights;
             if ("CONFIRMED".equalsIgnoreCase(booking.getStatus())) {
+                totalAmountSpent = totalAmountSpent.add(booking.getTotalPrice());
+                totalNightsStayed += nights;
                 confirmedBookings++;
             }
         }
 
         BigDecimal averageBookingCost = BigDecimal.ZERO;
-        if (!userBookings.isEmpty()) {
-            averageBookingCost = totalAmountSpent.divide(BigDecimal.valueOf(userBookings.size()), 2, RoundingMode.HALF_UP);
+        if (confirmedBookings > 0) {
+            averageBookingCost = totalAmountSpent.divide(BigDecimal.valueOf(confirmedBookings), 2, RoundingMode.HALF_UP);
         }
 
         return UserSummaryDto.builder()
@@ -186,6 +218,12 @@ public class BookingService {
         return BookingResponseDto.builder()
                 .id(booking.getId())
                 .userId(booking.getUserId())
+                .numberOfNights(ChronoUnit.DAYS.between(booking.getCheckInDate(), booking.getCheckOutDate()))
+                .guests(booking.getGuests())
+                .contactName(booking.getContactName())
+                .contactEmail(booking.getContactEmail())
+                .contactPhone(booking.getContactPhone())
+                .specialRequests(booking.getSpecialRequests())
                 .roomId(booking.getRoomId())
                 .checkInDate(booking.getCheckInDate())
                 .checkOutDate(booking.getCheckOutDate())

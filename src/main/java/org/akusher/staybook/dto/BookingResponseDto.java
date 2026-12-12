@@ -22,4 +22,16 @@ public class BookingResponseDto {
     private BigDecimal totalPrice;
     private String status;
     private LocalDateTime createdAt;
+
+    private Integer guests;
+
+    private String contactName;
+
+    private String contactEmail;
+
+    private String contactPhone;
+
+    private String specialRequests;
+
+    private long numberOfNights;
 }
