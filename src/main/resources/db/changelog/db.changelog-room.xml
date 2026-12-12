@@ -59,4 +59,36 @@
         </insert>
     </changeSet>
 
+    <changeSet id="003-reservations-room" author="staybook">
+        <sql><![CDATA[
+            CREATE TABLE room_categories (name varchar(50) PRIMARY KEY);
+            INSERT INTO room_categories SELECT DISTINCT room_type FROM rooms;
+            INSERT INTO room_categories VALUES ('STANDARD'), ('DELUXE'), ('SUITE') ON CONFLICT DO NOTHING;
+            ALTER TABLE rooms
+                ADD CONSTRAINT category_fk FOREIGN KEY (room_type) REFERENCES room_categories(name),
+                ADD COLUMN description varchar(2000) NOT NULL DEFAULT '',
+                ADD COLUMN amenities text[] NOT NULL DEFAULT '{}',
+                ADD COLUMN images text[] NOT NULL DEFAULT '{}';
+
+            INSERT INTO rooms(room_number, room_type, price_per_night, capacity) VALUES
+                ('102', 'STANDARD', 90, 2), ('202', 'DELUXE', 165, 3), ('302', 'SUITE', 310, 4)
+                ON CONFLICT (room_number) DO NOTHING;
+
+            UPDATE rooms SET description = 'Comfortable double room with a desk and private bathroom.',
+                amenities = ARRAY['Wi-Fi','Desk','Air conditioning'],
+                images = ARRAY['https://images.unsplash.com/photo-1611892440504-42a792e24d32?w=1200',
+                               'https://images.unsplash.com/photo-1618773928121-c32242e63f39?w=1200']
+                WHERE room_type = 'STANDARD';
+            UPDATE rooms SET description = 'Spacious room with a seating area and a king bed.',
+                amenities = ARRAY['Wi-Fi','Minibar','Air conditioning'],
+                images = ARRAY['https://images.unsplash.com/photo-1618773928121-c32242e63f39?w=1200',
+                               'https://images.unsplash.com/photo-1566665797739-1674de7a421a?w=1200']
+                WHERE room_type = 'DELUXE';
+            UPDATE rooms SET description = 'Suite with a separate lounge and a panoramic view.',
+                amenities = ARRAY['Wi-Fi','Minibar','Lounge','Air conditioning'],
+                images = ARRAY['https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=1200',
+                               'https://images.unsplash.com/photo-1590490360182-c33d57733427?w=1200']
+                WHERE room_type IN ('SUITE','PRESIDENTIAL');
+        ]]></sql>
+    </changeSet>
 </databaseChangeLog>
