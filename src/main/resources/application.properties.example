@@ -1,5 +1,5 @@
 spring.application.name=StayBook
-server.port=8080
+server.port=8089
 
 # ===================================================================
 # 1. User Database Configuration (Example template without secrets)
@@ -29,7 +29,8 @@ spring.datasource.booking.driver-class-name=org.postgresql.Driver
 # Common JPA / Hibernate Configuration
 # ===================================================================
 spring.jpa.hibernate.ddl-auto=validate
-spring.jpa.show-sql=true
+spring.jpa.show-sql=false
+spring.jpa.open-in-view=false
 spring.jpa.properties.hibernate.format_sql=true
 spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect
 
