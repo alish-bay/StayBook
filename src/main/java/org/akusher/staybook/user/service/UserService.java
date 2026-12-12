@@ -1,6 +1,7 @@
 package org.akusher.staybook.user.service;
 
 import lombok.RequiredArgsConstructor;
+import org.akusher.staybook.booking.repository.BookingRepository;
 import org.akusher.staybook.dto.UserRequestDto;
 import org.akusher.staybook.dto.UserResponseDto;
 import org.akusher.staybook.exception.DuplicateResourceException;
@@ -11,12 +12,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
 public class UserService {
 
     private final UserRepository userRepository;
+    private final BookingRepository bookingRepository;
+    private final PasswordService passwords;
 
     @Transactional(transactionManager = "userTransactionManager", readOnly = true)
     public List<UserResponseDto> getAllUsers() {
@@ -35,16 +39,18 @@ public class UserService {
 
     @Transactional(transactionManager = "userTransactionManager")
     public UserResponseDto createUser(UserRequestDto dto) {
-        if (userRepository.existsByEmail(dto.getEmail())) {
+        String email = dto.getEmail().trim().toLowerCase(Locale.ROOT);
+        if (userRepository.existsByEmail(email)) {
             throw new DuplicateResourceException("User with email '" + dto.getEmail() + "' already exists");
         }
 
         User user = User.builder()
                 .firstName(dto.getFirstName().trim())
                 .lastName(dto.getLastName().trim())
-                .email(dto.getEmail().trim().toLowerCase())
+                .email(email)
+                .passwordHash(dto.getPassword() == null ? null : passwords.hash(dto.getPassword()))
                 .phone(dto.getPhone() != null ? dto.getPhone().trim() : null)
-                .role(dto.getRole() != null && !dto.getRole().isBlank() ? dto.getRole().trim().toUpperCase() : "GUEST")
+                .role("ADMIN".equals(dto.getRole()) ? "ADMIN" : "USER")
                 .build();
 
         User savedUser = userRepository.save(user);
@@ -53,20 +59,27 @@ public class UserService {
 
     @Transactional(transactionManager = "userTransactionManager")
     public UserResponseDto updateUser(Long id, UserRequestDto dto) {
-        User user = userRepository.findById(id)
+        User user = userRepository.lockForWrite(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + id));
 
-        String normalizedEmail = dto.getEmail().trim().toLowerCase();
+        String normalizedEmail = dto.getEmail().trim().toLowerCase(Locale.ROOT);
         if (userRepository.existsByEmailAndIdNot(normalizedEmail, id)) {
             throw new DuplicateResourceException("User with email '" + dto.getEmail() + "' already exists");
         }
 
+        if (dto.getPassword() != null) {
+            user.setPasswordHash(passwords.hash(dto.getPassword()));
+        }
+        if (dto.getPassword() != null || !normalizedEmail.equals(user.getEmail())
+                || (dto.getRole() != null && !dto.getRole().equals(user.getRole()))) {
+            userRepository.revokeSessions(id);
+        }
         user.setFirstName(dto.getFirstName().trim());
         user.setLastName(dto.getLastName().trim());
         user.setEmail(normalizedEmail);
         user.setPhone(dto.getPhone() != null ? dto.getPhone().trim() : null);
         if (dto.getRole() != null && !dto.getRole().isBlank()) {
-            user.setRole(dto.getRole().trim().toUpperCase());
+            user.setRole("ADMIN".equals(dto.getRole()) ? "ADMIN" : "USER");
         }
 
         User updatedUser = userRepository.save(user);
@@ -75,12 +88,15 @@ public class UserService {
 
     @Transactional(transactionManager = "userTransactionManager")
     public void deleteUser(Long id) {
-        User user = userRepository.findById(id)
+        User user = userRepository.lockForWrite(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + id));
+        if (bookingRepository.existsByUserId(id)) {
+            throw new DuplicateResourceException("Cannot delete a user with booking history");
+        }
         userRepository.delete(user);
     }
 
-    private UserResponseDto mapToResponse(User user) {
+    public UserResponseDto mapToResponse(User user) {
         return UserResponseDto.builder()
                 .id(user.getId())
                 .firstName(user.getFirstName())

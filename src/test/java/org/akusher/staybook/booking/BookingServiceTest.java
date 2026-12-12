@@ -3,11 +3,12 @@ package org.akusher.staybook.booking;
 import org.akusher.staybook.booking.entity.Booking;
 import org.akusher.staybook.booking.repository.BookingRepository;
 import org.akusher.staybook.booking.service.BookingService;
+import org.akusher.staybook.booking.service.StayDates;
 import org.akusher.staybook.dto.BookingRequestDto;
 import org.akusher.staybook.dto.BookingResponseDto;
 import org.akusher.staybook.dto.UserSummaryDto;
 import org.akusher.staybook.exception.BadRequestException;
-import org.akusher.staybook.exception.ResourceNotFoundException;
+import org.akusher.staybook.exception.DuplicateResourceException;
 import org.akusher.staybook.room.entity.Room;
 import org.akusher.staybook.room.repository.RoomRepository;
 import org.akusher.staybook.user.entity.User;
@@ -24,6 +25,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -58,7 +60,7 @@ class BookingServiceTest {
                 .lastName("Doe")
                 .email("john.doe@example.com")
                 .phone("+1-555-0101")
-                .role("GUEST")
+                .role("USER")
                 .build();
 
         sampleRoom = Room.builder()
@@ -82,67 +84,51 @@ class BookingServiceTest {
                 .build();
 
         requestDto = BookingRequestDto.builder()
-                .userId(1L)
                 .roomId(10L)
-                .checkInDate(LocalDate.of(2026, 12, 1))
-                .checkOutDate(LocalDate.of(2026, 12, 4))
-                .status("CONFIRMED")
+                .guests(2)
+                .checkInDate(StayDates.today().plusDays(1))
+                .checkOutDate(StayDates.today().plusDays(4))
                 .build();
     }
 
     @Test
-    void createBooking_Success() {
-        when(userRepository.existsById(1L)).thenReturn(true);
-        when(roomRepository.findById(10L)).thenReturn(Optional.of(sampleRoom));
-        when(bookingRepository.save(any(Booking.class))).thenReturn(sampleBooking);
+    void calculatesThreeNightsFromTheRoomRate() {
+        when(bookingRepository.saveAndFlush(any(Booking.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        BookingResponseDto response = bookingService.createBooking(requestDto);
+        BookingResponseDto response = bookingService.createBooking(sampleUser, sampleRoom, requestDto);
 
-        assertThat(response).isNotNull();
-        assertThat(response.getId()).isEqualTo(100L);
-        assertThat(response.getTotalPrice()).isEqualByComparingTo(new BigDecimal("450.00"));
-        verify(bookingRepository, times(1)).save(any(Booking.class));
+        assertThat(response.getTotalPrice()).isEqualByComparingTo("450.00");
+        assertThat(response.getNumberOfNights()).isEqualTo(3);
+        assertThat(response.getStatus()).isEqualTo("PENDING");
+        assertThat(response.getContactEmail()).isEqualTo(sampleUser.getEmail());
     }
 
     @Test
-    void createBooking_UserNotFound_ThrowsResourceNotFoundException() {
-        when(userRepository.existsById(999L)).thenReturn(false);
-        requestDto.setUserId(999L);
-
-        assertThatThrownBy(() -> bookingService.createBooking(requestDto))
-                .isInstanceOf(ResourceNotFoundException.class)
-                .hasMessageContaining("User not found with id: 999");
-
-        verify(bookingRepository, never()).save(any(Booking.class));
+    void rejectsOverlappingReservation() {
+        when(bookingRepository.occupiedRooms(requestDto.checkInDate(), requestDto.checkOutDate()))
+                .thenReturn(Set.of(sampleRoom.getId()));
+        assertThatThrownBy(() -> bookingService.createBooking(sampleUser, sampleRoom, requestDto))
+                .isInstanceOf(DuplicateResourceException.class);
+        verify(bookingRepository, never()).saveAndFlush(any());
     }
 
     @Test
-    void createBooking_RoomNotFound_ThrowsResourceNotFoundException() {
-        when(userRepository.existsById(1L)).thenReturn(true);
-        when(roomRepository.findById(999L)).thenReturn(Optional.empty());
-        requestDto.setRoomId(999L);
-
-        assertThatThrownBy(() -> bookingService.createBooking(requestDto))
-                .isInstanceOf(ResourceNotFoundException.class)
-                .hasMessageContaining("Room not found with id: 999");
-
-        verify(bookingRepository, never()).save(any(Booking.class));
+    void rejectsExcessGuestsAndMaintenance() {
+        sampleRoom.setCapacity(1);
+        assertThatThrownBy(() -> bookingService.createBooking(sampleUser, sampleRoom, requestDto))
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("Guest count");
+        sampleRoom.setIsActive(false);
+        assertThatThrownBy(() -> bookingService.createBooking(sampleUser, sampleRoom, requestDto))
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("maintenance");
+        verifyNoInteractions(bookingRepository);
     }
 
     @Test
-    void createBooking_InvalidDates_ThrowsBadRequestException() {
-        when(userRepository.existsById(1L)).thenReturn(true);
-        when(roomRepository.findById(10L)).thenReturn(Optional.of(sampleRoom));
-
-        // Check-out before check-in
-        requestDto.setCheckInDate(LocalDate.of(2026, 12, 10));
-        requestDto.setCheckOutDate(LocalDate.of(2026, 12, 5));
-
-        assertThatThrownBy(() -> bookingService.createBooking(requestDto))
-                .isInstanceOf(BadRequestException.class)
-                .hasMessageContaining("must be strictly after check-in date");
-
-        verify(bookingRepository, never()).save(any(Booking.class));
+    void rejectsPastAndNonPositiveStays() {
+        LocalDate today = StayDates.today();
+        assertThatThrownBy(() -> StayDates.validate(today.minusDays(1), today)).isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> StayDates.validate(today, today)).isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> StayDates.validate(today, today.minusDays(1))).isInstanceOf(BadRequestException.class);
     }
 
     @Test

@@ -30,5 +30,8 @@ public class User {
 
     @Column(name = "role", nullable = false, length = 20)
     @Builder.Default
-    private String role = "GUEST";
+    private String role = "USER";
+
+    @Column(name = "password_hash", length = 60)
+    private String passwordHash;
 }
