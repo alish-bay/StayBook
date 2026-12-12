@@ -5,6 +5,7 @@ import org.akusher.staybook.dto.RoomResponseDto;
 import org.akusher.staybook.exception.DuplicateResourceException;
 import org.akusher.staybook.exception.ResourceNotFoundException;
 import org.akusher.staybook.room.entity.Room;
+import org.akusher.staybook.room.repository.CategoryRepository;
 import org.akusher.staybook.room.repository.RoomRepository;
 import org.akusher.staybook.room.service.RoomService;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +28,9 @@ class RoomServiceTest {
 
     @Mock
     private RoomRepository roomRepository;
+
+    @Mock
+    private CategoryRepository categories;
 
     @InjectMocks
     private RoomService roomService;

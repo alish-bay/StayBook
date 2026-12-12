@@ -18,4 +18,7 @@ public class RoomResponseDto {
     private BigDecimal pricePerNight;
     private Integer capacity;
     private Boolean isActive;
+    private String description;
+    private String[] amenities;
+    private String[] images;
 }

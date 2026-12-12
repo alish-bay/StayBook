@@ -33,4 +33,16 @@ public class Room {
     @Column(name = "is_active", nullable = false)
     @Builder.Default
     private Boolean isActive = true;
+
+    @Builder.Default
+    @Column(length = 2000)
+    private String description = "";
+
+    @Builder.Default
+    @Column(columnDefinition = "text[]")
+    private String[] amenities = {};
+
+    @Builder.Default
+    @Column(columnDefinition = "text[]")
+    private String[] images = {};
 }

@@ -9,10 +9,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/rooms")
+@RequestMapping({"/api/rooms", "/api/admin/rooms"})
 @RequiredArgsConstructor
 public class RoomController {
 
@@ -21,6 +23,17 @@ public class RoomController {
     @GetMapping
     public ResponseEntity<List<RoomResponseDto>> getAllRooms() {
         return ResponseEntity.ok(roomService.getAllRooms());
+    }
+
+    @GetMapping("/available")
+    public List<RoomResponseDto> available(@RequestParam LocalDate checkInDate,
+                                           @RequestParam LocalDate checkOutDate,
+                                           @RequestParam(defaultValue = "1") int guests,
+                                           @RequestParam(required = false) String roomType,
+                                           @RequestParam(defaultValue = "0") BigDecimal minPrice,
+                                           @RequestParam(required = false) BigDecimal maxPrice,
+                                           @RequestParam(required = false) List<String> amenities) {
+        return roomService.available(checkInDate, checkOutDate, guests, roomType, minPrice, maxPrice, amenities);
     }
 
     @GetMapping("/{id}")
