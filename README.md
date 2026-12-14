@@ -21,7 +21,7 @@ and the same expression for the guest, or configure environment variables in the
 - PostgreSQL defaults to localhost port 5433 with the credentials in docker-compose.yml. Override with `DB_USERNAME`, `DB_PASSWORD`, `USER_DB_URL`, `ROOM_DB_URL`, `BOOKING_DB_URL`. The URL variables take PostgreSQL JDBC URLs.
 - Compose creates three databases on the first launch of the volume. Spring runs Liquibase when the application starts. The booking database needs permission to install `btree_gist`.
 - The demo admin is `admin@staybook.com`. The optional demo guest is `john.doe@example.com`. Passwords are initialized only when the corresponding environment value is provided and the account has no hash yet. Use 8 or more characters, at most 72 UTF-8 bytes. Login requires a password. The admin can set passwords on legacy accounts with the user update endpoint.
-- The initial catalog has seven rooms. Images are remote URLs. Dates use the hotel timezone `Asia/Qyzylorda`.
+- The initial catalog has eight rooms, including penthouse 501. The API returns image URLs and the frontend bundles copies of the demo photos. Dates use the hotel timezone `Asia/Qyzylorda`.
 
 ### Upgrading a lab database
 

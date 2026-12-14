@@ -91,4 +91,7 @@
                 WHERE room_type IN ('SUITE','PRESIDENTIAL');
         ]]></sql>
     </changeSet>
+    <changeSet id="004-room-photos" author="staybook">
+        <sqlFile path="004-room-photos.sql" relativeToChangelogFile="true"/>
+    </changeSet>
 </databaseChangeLog>
