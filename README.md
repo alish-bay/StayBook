@@ -1,6 +1,8 @@
 # StayBook - Hotel Reservation API
 
-Java 21, Spring Boot 4.1.2, Spring Security, Spring Data JPA, Liquibase and PostgreSQL 17.
+StayBook lets guests search available rooms, save favorites, request reservations and review confirmed stays. Hotel staff manage rooms, guests and reservations through the admin API.
+
+This repository contains the Java 21 backend built with Spring Boot 4.1.2, Spring Security, Spring Data JPA, Liquibase and PostgreSQL 17. The React client is maintained in a separate private repository. You can run and test the API independently with the included [Postman collection](postman/StayBook_Multi_Database_API.postman_collection.json).
 
 ## Run locally
 
@@ -23,7 +25,11 @@ and the same expression for the guest, or configure environment variables in the
 - The demo admin is `admin@staybook.com`. The optional demo guest is `john.doe@example.com`. Passwords are initialized only when the corresponding environment value is provided and the account has no hash yet. Use 8 or more characters, at most 72 UTF-8 bytes. Login requires a password. The admin can set passwords on legacy accounts with the user update endpoint.
 - The initial catalog has eight rooms, including penthouse 501. The API returns image URLs and the frontend bundles copies of the demo photos. Dates use the hotel timezone `Asia/Qyzylorda`.
 
+Once Spring has started, open [the room catalog](http://localhost:8089/api/rooms) to check that the API returns JSON. If you have access to the client, run `npm ci` and `npm run dev` in its directory and open [StayBook](http://localhost:5173).
+
 ### Upgrading a lab database
+
+The [room photo migration](src/main/resources/db/changelog/004-room-photos.sql) replaces the original demo image lists only when they still match the seed data. It fills empty description, amenity and image fields for penthouse 501 and preserves existing rates and bookings.
 
 Liquibase preserves existing booking records and maps GUEST to USER. Review older data before migration. Invalid statuses, dates or overlapping active stays will prevent PostgreSQL from installing the new constraints. Run these read-only checks in `staybook_booking_db` and resolve any conflicts with the hotel before starting the application.
 
@@ -92,9 +98,9 @@ Handle 400 for bad input, 401 for a missing or expired login, 403 for forbidden 
 ```mermaid
 flowchart LR
     UI[React or Postman] --> Security[Spring Security] --> API[REST controllers]
-    API --> Accounts[AuthService and UserService] --> Users[(users and access_tokens)]
+    API --> Accounts[AuthService and UserService] --> Users[(users, access_tokens, favorites)]
     API --> Catalog[RoomService] --> Rooms[(rooms and room_categories)]
-    API --> Checkout[BookingCheckout] --> Reservations[BookingService] --> Stays[(bookings)]
+    API --> Checkout[BookingCheckout] --> Reservations[BookingService] --> Stays[(bookings, reviews)]
     Checkout --> Users
     Checkout --> Rooms
     Catalog --> Stays
