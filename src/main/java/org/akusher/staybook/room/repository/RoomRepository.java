@@ -14,6 +14,9 @@ import java.util.Optional;
 @Repository
 public interface RoomRepository extends JpaRepository<Room, Long> {
 
+    @Query("select r.id from Room r where r.id in :ids")
+    java.util.Set<Long> existingIds(List<Long> ids);
+
     @Query("""
             select r from Room r where r.isActive = true and r.capacity >= :guests
               and (:roomType is null or r.roomType = :roomType)

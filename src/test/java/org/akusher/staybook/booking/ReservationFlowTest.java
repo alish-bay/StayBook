@@ -1,6 +1,9 @@
 package org.akusher.staybook.booking;
 
 import org.akusher.staybook.booking.service.StayDates;
+import org.akusher.staybook.booking.entity.Booking;
+import org.akusher.staybook.booking.repository.BookingRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Value;
@@ -41,7 +44,7 @@ class ReservationFlowTest {
     private JsonNode call(String method, String path, String token, Object body, int status) throws Exception {
         var response = client.send(request(method, path, token, body), HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).as("%s %s", method, path).isEqualTo(status);
-        return json.readTree(response.body());
+        return response.body().isBlank() ? json.nullNode() : json.readTree(response.body());
     }
 
     private String login(String email, String password) throws Exception {
@@ -57,6 +60,44 @@ class ReservationFlowTest {
         assertThat(user.get("role").asString()).isEqualTo("USER");
         assertThat(user.has("passwordHash")).isFalse();
         return login(email, password);
+    }
+
+    @Test
+    void favoritesArePrivateAndOnlyCompletedStaysCanBeReviewed(@Autowired BookingRepository bookings) throws Exception {
+        String admin = login("admin@staybook.com", System.getenv("ADMIN_PASSWORD"));
+        String guest = registerGuest();
+        String other = registerGuest();
+        long user = call("GET", "/auth/me", guest, null, 200).get("id").asLong();
+        long room = call("POST", "/admin/rooms", admin, Map.of("roomNumber", UUID.randomUUID().toString(),
+                "roomType", "STANDARD", "pricePerNight", 100, "capacity", 2), 201).get("id").asLong();
+        String favorite = "/favorites/" + room;
+        call("GET", "/favorites", null, null, 401);
+        call("PUT", favorite, admin, null, 403);
+        call("PUT", favorite, guest, null, 204);
+        call("PUT", favorite, guest, null, 204);
+        assertThat(call("GET", "/favorites", guest, null, 200).toString()).isEqualTo("[" + room + "]");
+        assertThat(call("GET", "/favorites", other, null, 200).size()).isZero();
+        call("DELETE", favorite, guest, null, 204);
+        assertThat(call("GET", "/favorites", guest, null, 200).size()).isZero();
+
+        var stay = bookings.save(Booking.builder().userId(user).roomId(room).guests(1)
+                .checkInDate(StayDates.today().minusDays(2)).checkOutDate(StayDates.today())
+                .totalPrice(java.math.BigDecimal.valueOf(200)).status("CONFIRMED").build());
+        String path = "/bookings/" + stay.getId() + "/review";
+        var feedback = Map.of("rating", 5, "comment", "  Excellent stay  ");
+        call("POST", path, other, feedback, 403);
+        call("POST", path, guest, Map.of("rating", 6, "comment", "Test"), 400);
+        call("POST", path, guest, Map.of("rating", 3.5, "comment", "Test"), 400);
+        call("POST", path, guest, Map.of("rating", 5, "comment", "  "), 400);
+        call("POST", path, guest, feedback, 201);
+        call("POST", path, guest, feedback, 409);
+        var posted = call("GET", "/rooms/" + room + "/reviews", null, null, 200).get(0);
+        assertThat(posted.get("comment").asString()).isEqualTo("Excellent stay");
+        assertThat(posted.get("date").asString()).isEqualTo(StayDates.today().toString());
+        assertThat(posted.size()).isEqualTo(3);
+        assertThat(call("GET", "/reviews/my", guest, null, 200).get(0).asLong()).isEqualTo(stay.getId());
+        assertThat(call("GET", "/ratings", null, null, 200)).anyMatch(r ->
+                r.get("roomId").asLong() == room && r.get("average").asDouble() == 5 && r.get("count").asLong() == 1);
     }
 
     @Test
@@ -95,6 +136,7 @@ class ReservationFlowTest {
         call("PUT", cancel, stranger, null, 403);
         call("PUT", status, owner, Map.of("status", "CONFIRMED"), 403);
         call("PUT", status, admin, Map.of("status", "CONFIRMED"), 200);
+        call("POST", "/bookings/" + id + "/review", owner, Map.of("rating", 5, "comment", "Too early"), 400);
         assertThat(call("GET", "/bookings/my", owner, null, 200).get(0).get("status").asString())
                 .isEqualTo("CONFIRMED");
         call("POST", "/bookings", stranger, Map.of("roomId", roomId, "guests", 1,

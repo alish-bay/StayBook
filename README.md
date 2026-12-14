@@ -50,6 +50,11 @@ Send JSON. After login, send `Authorization: Bearer <token>` on protected reques
 | Public | GET /rooms/available | Requires checkInDate and checkOutDate. Optional guests (default 1), roomType, minPrice, maxPrice, amenities (comma-separated, exact names). Returns active rooms matching every filter, sorted by price. |
 | USER | POST /bookings | See checkout example. Returns 201 with id, numberOfNights, totalPrice, dates, contacts, guests, status and createdAt. |
 | USER | GET /bookings/my | All current and historical bookings for the signed-in guest. Use id as the reference number. |
+| USER | GET /favorites | Saved room IDs, newest first. |
+| USER | PUT /favorites/{roomId}, DELETE /favorites/{roomId} | Save or remove a room for the current guest. Both operations are idempotent. |
+| USER | GET /reviews/my | IDs of bookings already reviewed by this guest. |
+| USER | POST /bookings/{id}/review | Send `{"rating":5,"comment":"Quiet and comfortable"}`. One review per confirmed stay from the check-out date. Rating must be an integer from 1 to 5 and text must contain 1–1000 characters. |
+| Public | GET /ratings, GET /rooms/{roomId}/reviews | Per-room averages and counts, or public reviews with rating, comment and date. |
 | USER | PUT /bookings/{id}/cancel | Empty body. Guests can cancel their own bookings before the arrival day. |
 | ADMIN | GET /admin/bookings, GET /bookings/{id} | Reservation list or one reservation. |
 | ADMIN | PUT /admin/bookings/{id}/status | Send `{"status":"CONFIRMED"}` or `{"status":"CANCELLED"}`. Cancelled stays are final. |

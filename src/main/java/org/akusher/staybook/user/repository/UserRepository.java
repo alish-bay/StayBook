@@ -8,10 +8,22 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
 public interface UserRepository extends JpaRepository<User, Long> {
+
+    @Query(value = "select room_id from favorites where user_id = :userId order by saved_at desc, room_id", nativeQuery = true)
+    List<Long> favoriteIds(Long userId);
+
+    @Modifying
+    @Query(value = "insert into favorites(user_id, room_id) values (:userId, :roomId) on conflict do nothing", nativeQuery = true)
+    void saveFavorite(Long userId, Long roomId);
+
+    @Modifying
+    @Query(value = "delete from favorites where user_id = :userId and room_id = :roomId", nativeQuery = true)
+    void removeFavorite(Long userId, Long roomId);
 
     @Modifying
     @Query(value = "delete from access_tokens where user_id = :id", nativeQuery = true)

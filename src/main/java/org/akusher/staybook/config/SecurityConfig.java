@@ -54,6 +54,9 @@ public class SecurityConfig {
                 .authorizeHttpRequests(routes -> routes
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/rooms", "/api/rooms/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/ratings", "/api/rooms/*/reviews").permitAll()
+                        .requestMatchers("/api/favorites", "/api/favorites/*", "/api/reviews/my",
+                                "/api/bookings/*/review").hasRole("USER")
                         .requestMatchers("/api/auth/me", "/api/auth/logout").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/bookings").hasRole("USER")
                         .requestMatchers(HttpMethod.GET, "/api/bookings/my").hasRole("USER")

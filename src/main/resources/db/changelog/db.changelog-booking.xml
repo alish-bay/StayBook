@@ -81,4 +81,14 @@
             CREATE INDEX bookings_by_room ON bookings(room_id);
         ]]></sql>
     </changeSet>
+    <changeSet id="004-reviews" author="staybook">
+        <sql>
+            CREATE TABLE reviews (
+                booking_id bigint PRIMARY KEY REFERENCES bookings(id),
+                rating smallint NOT NULL CHECK (rating BETWEEN 1 AND 5),
+                comment varchar(1000) NOT NULL CHECK (length(trim(comment)) > 0),
+                created_at timestamptz NOT NULL DEFAULT now()
+            );
+        </sql>
+    </changeSet>
 </databaseChangeLog>
